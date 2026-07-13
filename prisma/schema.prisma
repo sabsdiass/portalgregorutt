@@ -1,0 +1,366 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CLIENTE
+  COMERCIAL
+  ADMIN
+}
+
+enum RecordStatus {
+  ACTIVE
+  DISABLED
+  ARCHIVED
+  PENDING
+}
+
+enum PersonType {
+  INDIVIDUAL
+  COMPANY
+}
+
+enum CountryCode {
+  ES
+  BR
+}
+
+enum NotificationType {
+  ACCOUNT_ACTIVATED
+  ACCOUNT_DISABLED
+  PASSWORD_CHANGED
+  ORDER_STATUS_CHANGED
+  GENERIC
+}
+
+enum OrderStatus {
+  DRAFT
+  RECEIVED
+  PAYMENT_CONFIRMED
+  IN_PREPARATION
+  PACKED
+  DISPATCHED
+  IN_TRANSIT
+  AT_DISTRIBUTION
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum DocumentType {
+  FDS
+  TECHNICAL_BULLETIN
+  ORDER_DOCUMENT
+  INSTITUTIONAL
+}
+
+enum DocumentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum NewsStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CurrencyMode {
+  AUTO_BDE
+  MANUAL_EUR
+  BRL
+}
+
+model User {
+  id              String               @id @default(cuid())
+  email           String               @unique
+  passwordHash    String
+  role            Role
+  status          RecordStatus         @default(PENDING)
+  firstName       String
+  lastName        String
+  personType      PersonType           @default(INDIVIDUAL)
+  countryCode     CountryCode
+  personalTaxId   String?              @unique
+  mobilePhone     String?
+  avatarFileId    String?              @unique
+  addressId       String?
+  clientId        String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  client          Client?              @relation(fields: [clientId], references: [id])
+  address         Address?             @relation("UserAddress", fields: [addressId], references: [id])
+  avatar          FileAsset?           @relation("UserAvatar", fields: [avatarFileId], references: [id])
+  passwordResets  PasswordResetToken[]
+  notifications   Notification[]
+  createdTickets  Ticket[]             @relation("TicketCreatedBy")
+  ticketResponses TicketResponse[]
+  createdNews     News[]               @relation("NewsCreatedBy")
+  ownedFiles      FileAsset[]          @relation("FileOwnedBy")
+
+  @@index([clientId])
+  @@index([role])
+  @@index([status])
+  @@index([personType])
+  @@index([countryCode])
+}
+
+model Client {
+  id           String       @id @default(cuid())
+  businessName String
+  taxId        String?      @unique
+  countryCode  CountryCode
+  contactEmail String?
+  phone        String?
+  addressId    String?
+  status       RecordStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  address      Address?     @relation("ClientAddress", fields: [addressId], references: [id])
+  users        User[]
+  orders       Order[]
+  tickets      Ticket[]
+
+  @@index([status])
+  @@index([countryCode])
+}
+
+model Address {
+  id          String      @id @default(cuid())
+  line1       String
+  line2       String?
+  city        String
+  region      String?
+  postalCode  String
+  countryCode CountryCode
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  users       User[]      @relation("UserAddress")
+  clients     Client[]    @relation("ClientAddress")
+
+  @@index([countryCode])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  orderId   String?
+  type      NotificationType
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order     Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([readAt])
+  @@index([createdAt])
+}
+
+model Order {
+  id             String         @id @default(cuid())
+  code           String         @unique
+  clientId       String
+  status         OrderStatus    @default(DRAFT)
+  description    String?
+  estimatedTotal Float
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  client         Client         @relation(fields: [clientId], references: [id])
+  documents      Document[]
+  items          OrderItem[]
+  notifications  Notification[]
+
+  @@index([clientId])
+  @@index([status])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  quantity  Int     @default(1)
+  unitPrice Float
+  subtotal  Float
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id])
+
+  @@unique([orderId, productId])
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Document {
+  id          String         @id @default(cuid())
+  orderId     String?
+  productId   String?
+  fileAssetId String
+  name        String
+  type        DocumentType
+  version     String
+  status      DocumentStatus @default(PUBLISHED)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  order       Order?         @relation(fields: [orderId], references: [id])
+  product     Product?       @relation("ProductDocuments", fields: [productId], references: [id])
+  fileAsset   FileAsset      @relation(fields: [fileAssetId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([type])
+  @@index([status])
+}
+
+model Ticket {
+  id          String             @id @default(cuid())
+  clientId    String
+  createdById String
+  subject     String
+  type        String
+  description String
+  status      TicketStatus       @default(OPEN)
+  priority    TicketPriority     @default(MEDIUM)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  client      Client             @relation(fields: [clientId], references: [id])
+  createdBy   User               @relation("TicketCreatedBy", fields: [createdById], references: [id])
+  responses   TicketResponse[]
+  attachments TicketAttachment[]
+
+  @@index([clientId])
+  @@index([createdById])
+  @@index([status])
+  @@index([priority])
+}
+
+model TicketResponse {
+  id        String   @id @default(cuid())
+  ticketId  String
+  userId    String
+  message   String
+  createdAt DateTime @default(now())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([ticketId])
+  @@index([userId])
+}
+
+model TicketAttachment {
+  id          String    @id @default(cuid())
+  ticketId    String
+  fileAssetId String
+  createdAt   DateTime  @default(now())
+  ticket      Ticket    @relation(fields: [ticketId], references: [id])
+  fileAsset   FileAsset @relation(fields: [fileAssetId], references: [id])
+
+  @@index([ticketId])
+  @@index([fileAssetId])
+}
+
+model News {
+  id          String     @id @default(cuid())
+  title       String
+  content     String
+  type        String
+  status      NewsStatus @default(DRAFT)
+  visibleFrom DateTime?
+  createdById String
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  createdBy   User       @relation("NewsCreatedBy", fields: [createdById], references: [id])
+
+  @@index([status])
+  @@index([visibleFrom])
+  @@index([createdById])
+}
+
+model Product {
+  id                 String       @id @default(cuid())
+  category           String
+  name               String
+  ncm                String
+  cest               String?
+  ivaSt              String?
+  packaging          String
+  price              Float?
+  priceWithTax       Float?
+  shelfLife          String?
+  registrationNumber String?
+  gtin               String       @unique
+  gpc                String?
+  descriptionPt      String?
+  descriptionEs      String?
+  imageUrl           String?
+  status             RecordStatus @default(ACTIVE)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  documents          Document[]   @relation("ProductDocuments")
+  orderItems         OrderItem[]
+
+  @@index([category])
+  @@index([status])
+}
+
+model CurrencySettings {
+  id                 String       @id
+  mode               CurrencyMode @default(AUTO_BDE)
+  manualBrlToEurRate Float?
+  autoBrlToEurRate   Float?
+  sourceName         String?
+  sourceDate         String?
+  sourceUrl          String?
+  fetchedAt          DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+}
+
+model FileAsset {
+  id           String             @id @default(cuid())
+  originalName String
+  internalName String             @unique
+  mimeType     String
+  size         Int
+  path         String
+  ownerId      String?
+  createdAt    DateTime           @default(now())
+  owner        User?              @relation("FileOwnedBy", fields: [ownerId], references: [id])
+  avatarOf     User?              @relation("UserAvatar")
+  documents    Document[]
+  ticketFiles  TicketAttachment[]
+
+  @@index([ownerId])
+  @@index([mimeType])
+}
